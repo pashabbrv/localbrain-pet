@@ -63,6 +63,8 @@ services:
     build:
       context: .
 
+    stop_grace_period: 5m
+
     ports:
       - target: 8000
         published: "${API_PORT:?required}"

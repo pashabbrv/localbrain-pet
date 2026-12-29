@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   quality:
     name: Code quality and tests
@@ -29,7 +33,7 @@ jobs:
 
       - name: Install Poetry
         run: |
-          python -m pip install poetry==2.5.1 poetry-plugin-export
+          python -m pip install poetry==2.5.1 poetry-plugin-export==1.10.2
 
       - name: Check dependency lock
         run: poetry check --lock
@@ -92,15 +96,22 @@ jobs:
 
           "${compose[@]}" pull ollama
           "${compose[@]}" build api
+          "${compose[@]}" up -d --wait --no-build --pull never ollama
+          "${compose[@]}" run --rm --no-deps --pull never bootstrap python -m app.bootstrap --download-only
           "${compose[@]}" up -d --no-build --pull never
+
+      - name: Wait for API readiness
+        run: |
+          curl -fsS --retry 30 --retry-all-errors \
+            --retry-delay 2 --retry-max-time 90 --max-time 5 \
+            --output "$RUNNER_TEMP/health.json" \
+            "http://127.0.0.1:${API_PORT}/health"
+
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1])) == {'status': 'ok'}" "$RUNNER_TEMP/health.json"
 
       - name: Test HTTP API and CLI
         run: |
           base_url="http://127.0.0.1:${API_PORT}"
-
-          curl -fsS --retry 30 --retry-connrefused \
-            --retry-delay 1 --max-time 10 "$base_url/health" |
-            python3 -c "import json, sys; assert json.load(sys.stdin) == {'status': 'ok'}"
 
           printf 'smoke-token: SMOKE_VALUE=LB-4821\n' > /tmp/smoke.txt
 
@@ -136,8 +147,11 @@ jobs:
 
           base_url="http://127.0.0.1:${API_PORT}"
 
-          curl -fsS --retry 30 --retry-connrefused \
-            --retry-delay 1 --max-time 10 "$base_url/health" > /dev/null
+          curl -fsS --retry 30 --retry-all-errors \
+            --retry-delay 2 --retry-max-time 90 --max-time 5 \
+            --output "$RUNNER_TEMP/health.json" "$base_url/health"
+
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1])) == {'status': 'ok'}" "$RUNNER_TEMP/health.json"
 
           curl -fsS \
             -H "Content-Type: application/json" \

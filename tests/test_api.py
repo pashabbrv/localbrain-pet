@@ -222,18 +222,43 @@ def test_generation_error(
     assert response.status_code == expected_status
 
 
+@pytest.mark.parametrize(
+    ("error", "expected_status"),
+    [
+        (httpx.ConnectError("Connection refused"), 503),
+        (httpx.ReadTimeout("Request timed out"), 504),
+        (ValueError("Invalid response"), 502),
+    ],
+)
 def test_embedding_error(
     api_client: TestClient,
     embeddings_mock: Mock,
+    generator: Mock,
+    error: Exception,
+    expected_status: int,
 ) -> None:
-    embeddings_mock.embed_documents.side_effect = ValueError("Embedding request failed")
-
-    response = api_client.post(
+    ingestion = api_client.post(
         "/ingest",
         files={"file": ("test.txt", b"Test context", "text/plain")},
     )
+    assert ingestion.status_code == 200
 
-    assert response.status_code == 502
+    embeddings_mock.embed_documents.side_effect = error
+    embeddings_mock.embed_query.side_effect = error
+
+    response = api_client.post(
+        "/ingest",
+        files={"file": ("another.txt", b"New context", "text/plain")},
+    )
+    assert response.status_code == expected_status
+
+    response = api_client.post(
+        "/chat",
+        json={"question": "Test question"},
+    )
+    assert response.status_code == expected_status
+
+    generator.assert_not_called()
 
 
 def test_health_during_generation(

@@ -1,5 +1,6 @@
 import sys
 
+import httpx
 from chromadb.errors import ChromaError
 
 from app.config import Settings
@@ -21,7 +22,7 @@ def main() -> int:
         collection = get_collection(client, settings)
         embeddings = create_embeddings(settings)
 
-    except (OSError, ValueError, ChromaError) as exc:
+    except (OSError, ValueError, ChromaError, httpx.HTTPError) as exc:
         print(f"Ошибка инициализации: {exc}", file=sys.stderr)
         return 1
 
@@ -43,7 +44,7 @@ def main() -> int:
                 f"{path.name}: added={result.added}, removed={result.removed}, total={result.total}"
             )
 
-        except (OSError, ValueError, ChromaError) as exc:
+        except (OSError, ValueError, ChromaError, httpx.HTTPError) as exc:
             print(f"{path.name}: {exc}", file=sys.stderr)
             failed = True
 
