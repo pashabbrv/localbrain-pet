@@ -2,6 +2,7 @@ from textwrap import dedent
 
 from chromadb.api.models.Collection import Collection
 from langchain_chroma import Chroma
+from langchain_core.embeddings import Embeddings
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.retrievers import BaseRetriever
 
@@ -104,14 +105,21 @@ class RAGBot:
         )
 
 
-def create_rag_bot(settings: Settings) -> RAGBot:
+def create_rag_bot(
+    settings: Settings,
+    *,
+    embeddings: Embeddings | None = None,
+) -> RAGBot:
     client = create_client(settings)
     collection = get_collection(client, settings)
+
+    if embeddings is None:
+        embeddings = create_embeddings(settings)
 
     vector_store = Chroma(
         client=client,
         collection_name=settings.chroma_collection,
-        embedding_function=create_embeddings(settings),
+        embedding_function=embeddings,
     )
 
     retriever = vector_store.as_retriever(

@@ -1,7 +1,10 @@
-.PHONY: install test test-ollama ingest lint format typecheck security check
+.PHONY: install run test test-ollama ingest lint format typecheck security check
 
 install:
 	poetry install
+
+run:
+	poetry run python -m app.main
 
 test:
 	poetry run pytest -v
