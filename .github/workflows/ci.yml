@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  quality:
+    name: Code quality and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Poetry
+        run: |
+          python -m pip install poetry==2.5.1 poetry-plugin-export==1.10.2
+
+      - name: Check dependency lock
+        run: poetry check --lock
+
+      - name: Check requirements synchronization
+        run: |
+          poetry export --only main -f requirements.txt \
+            --without-hashes \
+            --output "$RUNNER_TEMP/requirements.txt"
+
+          diff -u --strip-trailing-cr \
+            requirements.txt "$RUNNER_TEMP/requirements.txt"
+
+      - name: Install dependencies
+        run: poetry install --no-interaction
+
+      - name: Prepare configuration
+        run: cp .env.example .env
+
+      - name: Run checks
+        run: make check
+
+  docker:
+    name: Docker integration tests
+    runs-on: ubuntu-latest
+    needs: quality
+    timeout-minutes: 20
+
+    env:
+      API_PORT: "18080"
+      OLLAMA_PORT: "11435"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Prepare configuration
+        run: |
+          cp .env.example .env
+          mkdir -p models data/chroma
+          sudo chown -R 1000:1000 data/chroma
+
+      - name: Validate Docker Compose configurations
+        run: |
+          docker compose config --quiet
+
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.gpu.yml \
+            config --quiet
+
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.ci.yml \
+            config --quiet
+
+      - name: Build and start services
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.ci.yml)
+
+          "${compose[@]}" pull ollama
+          "${compose[@]}" build api
+          "${compose[@]}" up -d --wait --no-build --pull never ollama
+          "${compose[@]}" run --rm --no-deps --pull never bootstrap python -m app.bootstrap --download-only
+          "${compose[@]}" up -d --no-build --pull never
+
+      - name: Wait for API readiness
+        run: |
+          curl -fsS --retry 30 --retry-all-errors \
+            --retry-delay 2 --retry-max-time 90 --max-time 5 \
+            --output "$RUNNER_TEMP/health.json" \
+            "http://127.0.0.1:${API_PORT}/health"
+
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1])) == {'status': 'ok'}" "$RUNNER_TEMP/health.json"
+
+      - name: Test HTTP API and CLI
+        run: |
+          base_url="http://127.0.0.1:${API_PORT}"
+
+          printf 'smoke-token: SMOKE_VALUE=LB-4821\n' > /tmp/smoke.txt
+
+          curl -fsS \
+            -F "file=@/tmp/smoke.txt;type=text/plain" \
+            "$base_url/ingest" |
+            python3 -c "import json, sys; d = json.load(sys.stdin); assert d['added'] == 1 and d['total'] == 1"
+
+          curl -fsS \
+            -F "file=@/tmp/smoke.txt;type=text/plain" \
+            "$base_url/ingest" |
+            python3 -c "import json, sys; d = json.load(sys.stdin); assert d['added'] == 0 and d['removed'] == 0 and d['total'] == 1"
+
+          curl -fsS \
+            -H "Content-Type: application/json" \
+            -d '{"question":"What is the smoke-token value?"}' \
+            "$base_url/chat" |
+            python3 -c "import json, sys; assert json.load(sys.stdin)['answer'] == 'SMOKE_VALUE=LB-4821'"
+
+          printf 'What is the smoke-token value?\nexit\n' |
+            docker compose \
+              -f docker-compose.yml \
+              -f docker-compose.ci.yml \
+              exec -T api python main.py |
+            grep -F 'LocalBrain: SMOKE_VALUE=LB-4821'
+
+      - name: Verify knowledge base persistence
+        run: |
+          compose=(docker compose -f docker-compose.yml -f docker-compose.ci.yml)
+
+          "${compose[@]}" down
+          "${compose[@]}" up -d --no-build --pull never
+
+          base_url="http://127.0.0.1:${API_PORT}"
+
+          curl -fsS --retry 30 --retry-all-errors \
+            --retry-delay 2 --retry-max-time 90 --max-time 5 \
+            --output "$RUNNER_TEMP/health.json" "$base_url/health"
+
+          python3 -c "import json, sys; assert json.load(open(sys.argv[1])) == {'status': 'ok'}" "$RUNNER_TEMP/health.json"
+
+          curl -fsS \
+            -H "Content-Type: application/json" \
+            -d '{"question":"What is the smoke-token value?"}' \
+            "$base_url/chat" |
+            python3 -c "import json, sys; assert json.load(sys.stdin)['answer'] == 'SMOKE_VALUE=LB-4821'"
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.ci.yml \
+            logs --no-color
+
+      - name: Stop services
+        if: always()
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.ci.yml \
+            down

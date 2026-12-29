@@ -1,0 +1,18 @@
+services:
+  ollama:
+    image: python:3.11-slim
+    command: ["python", "-u", "/fixture/fake_ollama.py"]
+    environment:
+      OLLAMA_MODEL: "${OLLAMA_MODEL:?required}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:?required}"
+    volumes:
+      - type: bind
+        source: ./tests/fixtures/fake_ollama.py
+        target: /fixture/fake_ollama.py
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:11434/api/tags', timeout=2).close()"
