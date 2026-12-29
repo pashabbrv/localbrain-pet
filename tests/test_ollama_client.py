@@ -1,4 +1,3 @@
-from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
@@ -7,22 +6,6 @@ from pydantic import ValidationError
 
 import test_ollama
 from app.config import Settings
-
-
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return Settings(
-        _env_file=None,
-        ollama_api_host="127.0.0.1",
-        ollama_port=11434,
-        ollama_model="mistral:7b",
-        embedding_model="nomic-embed-text",
-        ollama_timeout_seconds=180.0,
-        chroma_path=tmp_path / "chroma",
-        chroma_collection="test_collection",
-        knowledge_base_path=tmp_path / "knowledge_base",
-        api_port=8000,
-    )
 
 
 def test_generate(
