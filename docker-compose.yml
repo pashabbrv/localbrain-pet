@@ -1,18 +1,87 @@
+x-localbrain: &localbrain
+  image: localbrain:local
+  env_file:
+    - .env
+  environment:
+    OLLAMA_API_HOST: ollama
+    OLLAMA_PORT: "11434"
+    API_PORT: "8000"
+    CHROMA_PATH: /app/data/chroma
+    KNOWLEDGE_BASE_PATH: /app/knowledge_base
+  volumes:
+    - type: bind
+      source: "${CHROMA_PATH:?required}"
+      target: /app/data/chroma
+
+    - type: bind
+      source: "${KNOWLEDGE_BASE_PATH:?required}"
+      target: /app/knowledge_base
+      read_only: true
+  security_opt:
+    - no-new-privileges:true
+
 services:
   ollama:
     image: ollama/ollama:latest
+
     ports:
       - target: 11434
         published: "${OLLAMA_PORT:?required}"
         host_ip: 127.0.0.1
         protocol: tcp
+
     environment:
       OLLAMA_NO_CLOUD: "1"
       OLLAMA_CONTEXT_LENGTH: "${OLLAMA_CONTEXT_LENGTH:?required}"
       OLLAMA_NUM_PARALLEL: "${OLLAMA_NUM_PARALLEL:?required}"
-      OLLAMA_MODEL: "${OLLAMA_MODEL:?required}"
-      EMBEDDING_MODEL: "${EMBEDDING_MODEL:?required}"
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:?required}"
+
     volumes:
       - type: bind
         source: "${OLLAMA_MODELS_PATH:?required}"
         target: /root/.ollama
+
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  bootstrap:
+    <<: *localbrain
+
+    command: ["python", "-m", "app.bootstrap"]
+
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  api:
+    <<: *localbrain
+
+    build:
+      context: .
+
+    ports:
+      - target: 8000
+        published: "${API_PORT:?required}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+
+    depends_on:
+      ollama:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import httpx; httpx.get('http://127.0.0.1:8000/health', timeout=2, trust_env=False).raise_for_status()"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
