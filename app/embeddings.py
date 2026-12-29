@@ -21,4 +21,5 @@ def create_embeddings(settings: Settings) -> Embeddings:
         base_url=settings.ollama_base_url,
         embed_instruction=document_prefix,
         query_instruction=query_prefix,
+        num_gpu=settings.embedding_num_gpu,
     )

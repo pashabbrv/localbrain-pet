@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     ollama_port: int = Field(ge=1, le=65535)
     ollama_model: str = Field(min_length=1)
     embedding_model: str = Field(min_length=1)
+    embedding_num_gpu: int | None = Field(default=None, ge=0)
     ollama_timeout_seconds: float = Field(gt=0)
 
     chroma_path: Path
