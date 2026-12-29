@@ -18,9 +18,6 @@ class Settings(BaseSettings):
     embedding_model: str = Field(min_length=1)
     ollama_timeout_seconds: float = Field(gt=0)
 
-    embedding_document_prefix: str
-    embedding_query_prefix: str
-
     chroma_path: Path
     chroma_collection: str = Field(min_length=1)
     knowledge_base_path: Path

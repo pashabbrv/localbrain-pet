@@ -4,6 +4,7 @@ from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings as ChromaSettings
 
 from app.config import Settings
+from app.embeddings import get_embedding_prefixes
 
 
 def create_client(settings: Settings) -> ClientAPI:
@@ -14,10 +15,12 @@ def create_client(settings: Settings) -> ClientAPI:
 
 
 def get_collection(client: ClientAPI, settings: Settings) -> Collection:
+    document_prefix, query_prefix = get_embedding_prefixes(settings.embedding_model)
+
     metadata = {
         "embedding_model": settings.embedding_model,
-        "document_prefix": settings.embedding_document_prefix,
-        "query_prefix": settings.embedding_query_prefix,
+        "document_prefix": document_prefix,
+        "query_prefix": query_prefix,
     }
 
     collection = client.get_or_create_collection(

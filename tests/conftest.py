@@ -14,8 +14,6 @@ def settings(tmp_path: Path) -> Settings:
         ollama_model="mistral:7b",
         embedding_model="nomic-embed-text",
         ollama_timeout_seconds=180.0,
-        embedding_document_prefix="search_document: ",
-        embedding_query_prefix="search_query: ",
         chroma_path=tmp_path / "chroma",
         chroma_collection="test_collection",
         knowledge_base_path=tmp_path / "knowledge_base",
