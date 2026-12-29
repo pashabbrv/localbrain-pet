@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(ge=0)
 
     api_port: int = Field(ge=1, le=65535)
+    cli_timeout_seconds: float = Field(default=300.0, gt=0)
 
     @property
     def ollama_base_url(self) -> str:
